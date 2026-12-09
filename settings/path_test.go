@@ -46,8 +46,9 @@ func TestRelativizeModelPathCase(t *testing.T) {
 	// on Linux the absolute path is kept unchanged.
 	got := RelativizeModelPath(filepath.Join(root, "models", "A.gguf"))
 	if CaseInsensitivePaths() {
-		if got != "a.gguf" {
-			t.Errorf("folded = %q, want a.gguf", got)
+		// Only the folder differs in case; the file keeps its own name.
+		if got != "A.gguf" {
+			t.Errorf("folded = %q, want A.gguf", got)
 		}
 	} else if !filepath.IsAbs(got) {
 		t.Errorf("case-only path on Linux should stay absolute, got %q", got)

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -17,7 +18,8 @@ func TestLastRunSaveLoad(t *testing.T) {
 	if !ok || got.Alias != "qwen" || got.Preset != "fast" || got.At != 123 {
 		t.Fatalf("last run = %+v ok=%v", got, ok)
 	}
-	if st, err := os.Stat(LastRunFile()); err != nil || st.Mode().Perm() != 0o600 {
+	// Windows has no Unix permission bits (Chmod only toggles read-only).
+	if st, err := os.Stat(LastRunFile()); err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Fatalf("last-run file mode = %v err=%v", st, err)
 	}
 	// A corrupt file is ignored rather than crashing startup.
