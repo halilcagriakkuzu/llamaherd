@@ -18,7 +18,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             goos: linux
-          - os: macos-14
+          - os: macos-latest
             goos: darwin
           - os: windows-latest
             goos: windows

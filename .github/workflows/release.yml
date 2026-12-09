@@ -52,7 +52,7 @@ jobs:
             tags: desktop,production
             bin: llamaherd
             experimental: true
-          - os: macos-14
+          - os: macos-latest
             asset: llamaherd_darwin_arm64
             tags: desktop,production
             bin: llamaherd
