@@ -606,7 +606,14 @@ func relUnder(dir, p string, fold bool) (string, bool) {
 	if err != nil || !underRel(rel) {
 		return "", false
 	}
-	return rel, true
+	// rel was built from lowercased paths; return the same trailing
+	// components of p so the file keeps its own case.
+	n := len(strings.Split(rel, string(filepath.Separator)))
+	parts := strings.Split(filepath.Clean(p), string(filepath.Separator))
+	if n > len(parts) {
+		return "", false
+	}
+	return filepath.Join(parts[len(parts)-n:]...), true
 }
 
 // ResolveModelPath turns a configured model / mmproj path into an absolute

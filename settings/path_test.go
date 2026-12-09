@@ -54,3 +54,16 @@ func TestRelativizeModelPathCase(t *testing.T) {
 		t.Errorf("case-only path on Linux should stay absolute, got %q", got)
 	}
 }
+
+// A folded match keeps the file's own case (macOS used to return the
+// lowercased relative path).
+func TestRelUnderFoldKeepsCase(t *testing.T) {
+	root := t.TempDir()
+	got, ok := relUnder(filepath.Join(root, "Models"), filepath.Join(root, "models", "Sub", "Qwen-Q4.gguf"), true)
+	if want := filepath.Join("Sub", "Qwen-Q4.gguf"); !ok || got != want {
+		t.Errorf("relUnder = %q %v, want %q", got, ok, want)
+	}
+	if _, ok := relUnder(filepath.Join(root, "Models"), filepath.Join(root, "Other", "a.gguf"), true); ok {
+		t.Error("a different folder must not match")
+	}
+}
