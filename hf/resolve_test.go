@@ -97,3 +97,29 @@ func TestClassifyMultiPartShards(t *testing.T) {
 		t.Fatalf("multi-part row = %+v", m)
 	}
 }
+
+// A same-named set in a sub-folder must not shadow an exact pick, and a bare
+// name resolves to the repo-root copy even when the tree lists the copy first.
+func TestResolveModelSetPrefersExactThenShallow(t *testing.T) {
+	tree := []TreeFile{
+		{Path: "re/gguf/M-IQ3_S-00001-of-00002.gguf", Size: 11},
+		{Path: "re/gguf/M-IQ3_S-00002-of-00002.gguf", Size: 10},
+		{Path: "M-IQ3_S-00001-of-00002.gguf", Size: 10},
+		{Path: "M-IQ3_S-00002-of-00002.gguf", Size: 10},
+		{Path: "re/gguf/M-Q4.gguf", Size: 60},
+		{Path: "M-Q4.gguf", Size: 50},
+	}
+	for want, first := range map[string]string{
+		"re/gguf/M-IQ3_S-00001-of-00002.gguf": "re/gguf/M-IQ3_S-00001-of-00002.gguf",
+		"re/gguf/M-IQ3_S.gguf":                "re/gguf/M-IQ3_S-00001-of-00002.gguf",
+		"M-IQ3_S-00001-of-00002.gguf":         "M-IQ3_S-00001-of-00002.gguf",
+		"M-IQ3_S.gguf":                        "M-IQ3_S-00001-of-00002.gguf",
+		"M-Q4.gguf":                           "M-Q4.gguf",
+		"re/gguf/M-Q4.gguf":                   "re/gguf/M-Q4.gguf",
+	} {
+		files, err := ResolveModelSet(tree, want)
+		if err != nil || files[0].Path != first {
+			t.Errorf("%s -> %+v %v, want %s", want, files, err, first)
+		}
+	}
+}

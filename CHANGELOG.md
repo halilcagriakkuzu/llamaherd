@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Multi-part models**: the library lists a `-00001-of-0000N.gguf` set once (without the
   part suffix) instead of every part, the size and VRAM estimate cover all parts (the guard
   used to see only the first one), and a missing part is reported before starting.
+- **Repository file list**: LoRA adapters are no longer offered as models, and files that
+  share a name with a copy in another folder (e.g. a re-upload under `recompute-…/gguf/`)
+  show that folder instead of appearing twice. Picking such a copy now downloads that copy:
+  an exact path always wins, and a bare name prefers the repository root.
 
 ## [0.4.5] - 2026-10-21
 

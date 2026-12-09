@@ -62,19 +62,32 @@ func ResolveModelSet(tree []TreeFile, want string) ([]TreeFile, error) {
 		}
 		return []TreeFile{f}, nil
 	}
-	// A candidate shard: exact path, case-insensitive base or suffix.
+	// An exact path wins: a shard's own path or the set path the listing
+	// shows ("dir/model.gguf"). Name matches come after, shallowest folder
+	// first, so a same-named copy in a sub-folder never shadows the pick.
 	for _, f := range tree {
 		si, ok := ParseShard(f.Path)
 		if !ok {
 			continue
 		}
-		if f.Path == want || strings.EqualFold(base(f.Path), base(want)) ||
+		if f.Path == want || want == si.Dir+base(si.Base)+".gguf" {
+			return shardSet(tree, si)
+		}
+	}
+	byDepth := shallowFirst(tree)
+	// A candidate shard: case-insensitive base or suffix.
+	for _, f := range byDepth {
+		si, ok := ParseShard(f.Path)
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(base(f.Path), base(want)) ||
 			strings.HasSuffix(strings.ToLower(f.Path), strings.ToLower(base(want))) {
 			return shardSet(tree, si)
 		}
 	}
 	// The listing names a set by its prefix ("model.gguf"); accept that too.
-	for _, f := range tree {
+	for _, f := range byDepth {
 		si, ok := ParseShard(f.Path)
 		if !ok {
 			continue
@@ -117,13 +130,31 @@ func shardSet(tree []TreeFile, want ShardInfo) ([]TreeFile, error) {
 }
 
 // IsModelFile reports whether a path is a loadable model (a .gguf that is not
-// an mmproj sidecar and not a multi-part shard).
+// an mmproj sidecar, MTP draft, LoRA adapter or multi-part shard).
 func IsModelFile(path string) bool {
 	b := strings.ToLower(base(path))
-	if !strings.HasSuffix(b, ".gguf") || strings.Contains(b, "mmproj") || IsMTPDraftFile(path) {
+	if !strings.HasSuffix(b, ".gguf") || strings.Contains(b, "mmproj") || IsMTPDraftFile(path) || IsAdapterFile(path) {
 		return false
 	}
 	return !shardRe.MatchString(b)
+}
+
+// shallowFirst returns tree ordered by folder depth (stable within a depth).
+func shallowFirst(tree []TreeFile) []TreeFile {
+	out := append([]TreeFile(nil), tree...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return strings.Count(out[i].Path, "/") < strings.Count(out[j].Path, "/")
+	})
+	return out
+}
+
+// adapterRe matches LoRA adapter files ("Model-LoRA.gguf", "x_lora_f16.gguf").
+var adapterRe = regexp.MustCompile(`(?i)(^|[-_. ])lora([-_. ]|$)`)
+
+// IsAdapterFile reports whether a .gguf is a LoRA adapter, which applies on
+// top of a base model and cannot be loaded on its own.
+func IsAdapterFile(path string) bool {
+	return adapterRe.MatchString(strings.TrimSuffix(base(path), ".gguf"))
 }
 
 func base(p string) string {
@@ -165,7 +196,8 @@ func ResolveFile(tree []TreeFile, want string) (TreeFile, error) {
 }
 
 // matchFile finds want among the listing: exact path, then case-insensitive
-// equal base name, then case-insensitive suffix, then substring.
+// equal base name, then case-insensitive suffix, then substring. Name matches
+// prefer the shallowest folder (a repo-root file over a same-named copy).
 func matchFile(tree []TreeFile, want string) (TreeFile, bool) {
 	lw := strings.ToLower(want)
 	for _, f := range tree {
@@ -173,6 +205,7 @@ func matchFile(tree []TreeFile, want string) (TreeFile, bool) {
 			return f, true
 		}
 	}
+	tree = shallowFirst(tree)
 	for _, f := range tree {
 		if strings.EqualFold(base(f.Path), base(want)) {
 			return f, true

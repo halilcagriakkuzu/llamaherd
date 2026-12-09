@@ -90,6 +90,8 @@ func classify(repo string, tree []TreeFile) RepoListing {
 			shards[k] = append(shards[k], f)
 		case strings.Contains(strings.ToLower(rf.Name), "imatrix"):
 			// calibration data, not a model
+		case IsAdapterFile(f.Path):
+			// LoRA adapter: applies on top of a base model, not loadable alone
 		default:
 			out.Models = append(out.Models, rf)
 		}
@@ -119,8 +121,27 @@ func classify(repo string, tree []TreeFile) RepoListing {
 			return l[i].Path < l[j].Path
 		})
 	}
-	by(out.Models)
-	by(out.MMProjs)
-	by(out.MTPDrafts)
+	for _, l := range [][]RepoFile{out.Models, out.MMProjs, out.MTPDrafts} {
+		qualifyDuplicateNames(l)
+		by(l)
+	}
 	return out
+}
+
+// qualifyDuplicateNames prefixes the folder to names that occur more than
+// once (e.g. a re-upload under "recompute/gguf/"), so identical-looking rows
+// can be told apart. Unique names stay short.
+func qualifyDuplicateNames(l []RepoFile) {
+	count := map[string]int{}
+	for _, f := range l {
+		count[strings.ToLower(f.Name)]++
+	}
+	for i, f := range l {
+		if count[strings.ToLower(f.Name)] < 2 {
+			continue
+		}
+		if dir := f.Path[:len(f.Path)-len(base(f.Path))]; dir != "" {
+			l[i].Name = dir + f.Name
+		}
+	}
 }

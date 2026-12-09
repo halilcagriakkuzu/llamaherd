@@ -92,3 +92,53 @@ func TestListRepoReportsGatedLicence(t *testing.T) {
 		t.Errorf("listing = %+v", l)
 	}
 }
+
+// Shaped like AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF: a re-upload folder
+// repeats some file names and LoRA adapters sit next to the models.
+func TestClassifyDuplicateNamesAndAdapters(t *testing.T) {
+	tree := []TreeFile{
+		{Path: "M-IQ3_S-00001-of-00002.gguf", Size: 10},
+		{Path: "M-IQ3_S-00002-of-00002.gguf", Size: 10},
+		{Path: "M-Q4_K_M-00001-of-00002.gguf", Size: 30},
+		{Path: "M-Q4_K_M-00002-of-00002.gguf", Size: 30},
+		{Path: "M-LoRA.gguf", Size: 1},
+		{Path: "re/gguf/M-IQ3_S-00001-of-00002.gguf", Size: 11},
+		{Path: "re/gguf/M-IQ3_S-00002-of-00002.gguf", Size: 10},
+		{Path: "re/gguf/M-Q4_K_M.gguf", Size: 61},
+		{Path: "re/M-LoRA.gguf", Size: 1},
+		{Path: "M-IQ2_XS-00001-of-00002.gguf", Size: 5},
+		{Path: "M-IQ2_XS-00002-of-00002.gguf", Size: 5},
+	}
+	l := classify("o/r", tree)
+	names := map[string]bool{}
+	for _, m := range l.Models {
+		if names[m.Name] {
+			t.Errorf("duplicate row name %q", m.Name)
+		}
+		names[m.Name] = true
+		if IsAdapterFile(m.Path) {
+			t.Errorf("LoRA adapter listed as a model: %+v", m)
+		}
+	}
+	for _, want := range []string{"M-IQ2_XS.gguf", "M-IQ3_S.gguf", "re/gguf/M-IQ3_S.gguf", "M-Q4_K_M.gguf", "re/gguf/M-Q4_K_M.gguf"} {
+		if !names[want] {
+			t.Errorf("missing row %q in %v", want, names)
+		}
+	}
+	if len(l.Models) != 5 {
+		t.Errorf("models = %+v", l.Models)
+	}
+}
+
+func TestIsAdapterFile(t *testing.T) {
+	for p, want := range map[string]bool{
+		"Qwen4-35B-A3B-Uncensored-LoRA.gguf": true,
+		"dir/model_lora_f16.gguf":            true,
+		"Flora-7B-Q4_K_M.gguf":               false,
+		"Model-Q4_K_M.gguf":                  false,
+	} {
+		if got := IsAdapterFile(p); got != want {
+			t.Errorf("IsAdapterFile(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
