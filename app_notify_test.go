@@ -19,6 +19,7 @@ func notificationApp(t *testing.T) (*App, chan string) {
 		got <- title + "|" + body
 		return nil
 	}}
+	t.Cleanup(a.closeLog)
 	return a, got
 }
 

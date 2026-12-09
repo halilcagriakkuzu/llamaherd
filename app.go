@@ -141,6 +141,7 @@ type App struct {
 	logFile   *os.File
 	logBytes  int64
 	logFailed bool
+	logClosed bool // closeLog ran: keep logging to the ring only
 
 	// stateMu guards every mutable field above that ends up in a Snapshot
 	// (cfg, models, presets, selection, dirty, warn, runCfg, bootLines, ...).

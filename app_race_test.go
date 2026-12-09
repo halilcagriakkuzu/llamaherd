@@ -12,6 +12,7 @@ import (
 // Run it with -race (CI does).
 func TestConcurrentStateAccess(t *testing.T) {
 	a := NewApp()
+	t.Cleanup(a.closeLog)
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
 		wg.Add(4)

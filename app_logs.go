@@ -57,7 +57,7 @@ func (a *App) writeLogLocked(line string) {
 		a.logBytes = 0
 		a.logFailed = false
 	}
-	if path == "" {
+	if path == "" || a.logClosed {
 		return
 	}
 	if !a.openLogLocked(path) {
@@ -109,6 +109,19 @@ func (a *App) rotateLogLocked() {
 	}
 	_ = os.Rename(path, path+".1")
 	a.logBytes = 0
+}
+
+// closeLog closes the log file at shutdown. Later lines still reach the
+// in-memory ring (and the GUI) but no longer reopen the file, so the handle
+// stays released (Windows cannot delete or rotate an open file).
+func (a *App) closeLog() {
+	a.logMu.Lock()
+	defer a.logMu.Unlock()
+	a.logClosed = true
+	if a.logFile != nil {
+		_ = a.logFile.Close()
+		a.logFile = nil
+	}
 }
 
 // logWriteErrorLocked reports a file problem once per path, then keeps the

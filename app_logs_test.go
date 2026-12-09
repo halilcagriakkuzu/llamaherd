@@ -84,3 +84,21 @@ func TestLogFileOptOut(t *testing.T) {
 	}
 	_ = root
 }
+
+// After closeLog a late line (e.g. from a download worker) must reach the ring
+// without reopening the file: Windows cannot remove an open file.
+func TestCloseLogKeepsFileClosed(t *testing.T) {
+	a, _ := libApp(t)
+	a.Log("before close")
+	a.closeLog()
+	a.Log("after close")
+	a.logMu.Lock()
+	open := a.logFile != nil
+	a.logMu.Unlock()
+	if open {
+		t.Fatal("a line after closeLog reopened the log file")
+	}
+	if lines, _ := a.LogTail(1); len(lines) != 1 || !strings.Contains(lines[0], "after close") {
+		t.Errorf("ring lost the late line: %v", lines)
+	}
+}

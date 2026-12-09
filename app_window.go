@@ -80,7 +80,7 @@ func clampWindowBounds(w windowBounds, screens []runtime.Screen) windowBounds {
 	for _, s := range screens {
 		sw, sh := s.Size.Width, s.Size.Height
 		if sw <= 0 || sh <= 0 { // older Wails fills only the deprecated fields
-			sw, sh = s.Width, s.Height
+			sw, sh = s.Width, s.Height //nolint:staticcheck // fallback for Wails builds without Size
 		}
 		if sw > maxW {
 			maxW = sw

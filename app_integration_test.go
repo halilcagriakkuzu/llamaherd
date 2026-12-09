@@ -65,6 +65,7 @@ func TestControlAPIEndToEnd(t *testing.T) {
 	settings.Reload()
 
 	a := NewApp()
+	t.Cleanup(a.closeLog)
 	a.initBackend()
 	a.initModels()
 	a.initPresets()

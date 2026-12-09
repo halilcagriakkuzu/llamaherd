@@ -32,11 +32,15 @@ func libApp(t *testing.T, names ...string) (*App, string) {
 	t.Setenv(settings.EnvLibraryDir, filepath.Join(root, "library"))
 	t.Setenv(settings.EnvServerBin, filepath.Join(root, "nonexistent-llama-server"))
 	settings.Reload()
-	return reload(), root
+	return reload(t), root
 }
 
-func reload() *App {
+// reload builds a fresh App on the current settings; its log file is closed
+// when the test ends so the temp dir can be removed (Windows).
+func reload(t *testing.T) *App {
+	t.Helper()
 	a := NewApp()
+	t.Cleanup(a.closeLog)
 	a.initBackend()
 	a.initModels()
 	a.initPresets()
@@ -75,7 +79,7 @@ func TestRenameModelAliasMovesConfigsAndPersists(t *testing.T) {
 	}
 
 	// A fresh start must see the same names (they live in library/<id>.json).
-	b := reload()
+	b := reload(t)
 	j, ok := modelByAlias(b, "fast-alpha")
 	if !ok || b.models[j].Display != "My Alpha" {
 		t.Fatalf("rename did not persist: %+v", b.models)
@@ -149,7 +153,7 @@ func TestCategoriesLifecycle(t *testing.T) {
 	}
 
 	// persisted: a restarted app sees the same placement and the empty folder
-	b := reload()
+	b := reload(t)
 	ai, _ = modelByAlias(b, "alpha")
 	if !reflect.DeepEqual(b.models[ai].Category, []string{"Alibaba", "3.8"}) {
 		t.Errorf("category not persisted: %v", b.models[ai].Category)

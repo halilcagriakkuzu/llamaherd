@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"os"
@@ -38,6 +39,7 @@ func main() {
 		OnStartup:        app.startup,
 		OnDomReady:       app.restoreWindowPlacement,
 		OnBeforeClose:    app.beforeClose,
+		OnShutdown:       func(context.Context) { app.closeLog() },
 		Bind: []interface{}{
 			app,
 		},
