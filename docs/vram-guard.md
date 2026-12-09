@@ -21,7 +21,9 @@ the same error.
 - **recurrent (SSM) state** of hybrid layers,
 - a **compute buffer** allowance (grows with `ubatch` and context, plus the largest expert
   tensor left on the CPU: prompt batches copy it to the GPU),
-- the **mmproj** sidecar (unless `--no-mmproj-offload`) and a separate **draft model**.
+- the **mmproj** sidecar (unless `--no-mmproj-offload`) and a separate **draft model**,
+- the **MTP draft context** of `--spec-type draft-mtp`: KV for the NextN layers plus a
+  compute buffer (~512 MiB + 5 MiB per 1k context; fitted to measurements).
 
 Layer and head counts are read from the GGUF header (`store/gguf.go`); if that fails the
 result falls back to a conservative file-size estimate. With no NVIDIA GPU visible nothing

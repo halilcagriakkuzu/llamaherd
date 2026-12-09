@@ -188,6 +188,13 @@ func EstimateVram(cfg schema.Config) VramEstimate {
 		}
 	}
 
+	// draft-mtp builds a second context on the target model's MTP (NextN)
+	// layers: its weights are already counted, but it allocates its own KV
+	// cache and compute buffer.
+	if cfg.Advanced.SpecType == "draft-mtp" && metaErr == nil && info.NextNPredictLayers > 0 {
+		e.DraftMB += mtpContextMB(cfg, info, ctx)
+	}
+
 	e.TotalMB = e.ModelMB + e.KVKMB + e.KVVMB + e.SSMMB + e.ComputeMB + e.MMProjMB + e.DraftMB
 	e.TotalRAM = hostRAMMB()
 
@@ -218,9 +225,13 @@ func EstimateVram(cfg schema.Config) VramEstimate {
 			host += fmt.Sprintf(" of %.1f GiB", float64(e.TotalRAM)/1024)
 		}
 	}
-	e.Detail = fmt.Sprintf("estimated VRAM %.1f GiB / %.1f GiB (%.0f%%) [model %.1f, KV %.2f+%.2f, SSM %.2f, compute %.2f; %s%s]",
+	draft := ""
+	if e.DraftMB > 0 {
+		draft = fmt.Sprintf(", draft %.2f", e.DraftMB/1024)
+	}
+	e.Detail = fmt.Sprintf("estimated VRAM %.1f GiB / %.1f GiB (%.0f%%) [model %.1f, KV %.2f+%.2f, SSM %.2f, compute %.2f%s; %s%s]",
 		e.TotalMB/1024, float64(e.TotalVram)/1024, e.GPUPercent,
-		e.ModelMB/1024, e.KVKMB/1024, e.KVVMB/1024, e.SSMMB/1024, e.ComputeMB/1024, meta, host)
+		e.ModelMB/1024, e.KVKMB/1024, e.KVVMB/1024, e.SSMMB/1024, e.ComputeMB/1024, draft, meta, host)
 
 	if !e.Fits {
 		fix := "lower the GPU layer count (-ngl)"
@@ -245,6 +256,31 @@ func EstimateVram(cfg schema.Config) VramEstimate {
 		}
 	}
 	return e
+}
+
+// mtpContextMB is the VRAM of the draft-mtp context: a KV cache for the
+// NextN layers (draft cache types, else the main ones) and a compute buffer.
+// The buffer term is fitted to measurements on Qwen4-35B-A3B (+524 MiB at 8k,
+// +774 MiB at 51k context) with a little headroom.
+func mtpContextMB(cfg schema.Config, info store.GGUFInfo, ctx int) float64 {
+	kvHeads := info.HeadCountKV
+	if kvHeads <= 0 {
+		kvHeads = info.HeadCount
+	}
+	bpe := func(draft, main string) float64 {
+		if b, ok := BytesPerElement(draft); ok {
+			return b
+		}
+		if b, ok := BytesPerElement(main); ok {
+			return b
+		}
+		return 2.0
+	}
+	perToken := float64(info.NextNPredictLayers*kvHeads) *
+		(float64(info.KeyLength)*bpe(cfg.Advanced.DraftTypeK, cfg.Basic.KCache) +
+			float64(info.ValueLength)*bpe(cfg.Advanced.DraftTypeV, cfg.Basic.VCache))
+	kv := float64(ctx) * perToken / mib
+	return kv + 512 + float64(ctx)/1024*5
 }
 
 // weightSplit is where a launch places the model weights (MiB).

@@ -248,3 +248,27 @@ func TestCapsFromHelp(t *testing.T) {
 		t.Error("unknown help text must default to a current build")
 	}
 }
+
+func TestEstimateCountsMTPDraftContext(t *testing.T) {
+	fakeGPU(t, 65536)
+	p, err := ggufgen.Write(filepath.Join(t.TempDir(), "mtp.gguf"), ggufgen.Spec{
+		Arch: "qwen35", Layers: 64, Heads: 24, KVHeads: 4, KeyLen: 256, ValueLen: 256,
+		FullAttentionInterval: 4, NextNPredictLayers: 1, PadBytes: 4 << 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := baseCfg(p)
+	cfg.Basic.Context = 8192
+	plain := EstimateVram(cfg)
+	cfg.Advanced.SpecType = "draft-mtp"
+	mtp := EstimateVram(cfg)
+	// Measured: +540 MiB (Qwen3.8-27B) and +524 MiB (Qwen4-35B-A3B) at 8k.
+	if d := mtp.TotalMB - plain.TotalMB; d < 540 || d > 700 {
+		t.Errorf("draft-mtp adds %.0f MiB at 8k, want ~540-700", d)
+	}
+	cfg.Advanced.SpecType = "draft-simple"
+	if d := EstimateVram(cfg).TotalMB - plain.TotalMB; d != 0 {
+		t.Errorf("only draft-mtp builds an MTP context, got +%.0f MiB", d)
+	}
+}

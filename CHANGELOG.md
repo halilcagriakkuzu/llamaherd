@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as llama.cpp does (input embeddings on the CPU, `-ngl` from the last layer, `--cpu-moe` /
   `--n-cpu-moe` / `-ot …=CPU` pulling tensors back). Per-layer embedding tables over 4 GiB
   count as read from disk (`--lazy-mode auto`). The log line now shows host RAM use too.
+- **MTP draft context in the VRAM estimate**: `--spec-type draft-mtp` allocates its own KV
+  cache and compute buffer (measured +0.5 GiB at 8k context, +0.75 GiB at 51k), which the
+  guard did not count. Presets that relied on that gap near the 90 % limit (e.g. a 27B model
+  with MTP at 57k context) are now refused; lower their context.
 - **RAM check**: CPU-side weights over 85% of system RAM give a warning (they page from disk
   and generation is slow); with mlock or no-mmap the start is refused instead, since pinning
   or copying them could exhaust memory.
