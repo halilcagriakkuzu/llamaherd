@@ -126,6 +126,9 @@ func ScanModels(root string) []schema.Model {
 		if isMTPSidecar(name) {
 			return nil // MTP draft sidecar, recorded in meta.mtpDraft; not a model
 		}
+		if idx, _, ok := ShardIndex(name); ok && idx > 1 {
+			return nil // later part of a multi-part set: loaded through part 1
+		}
 		if strings.Contains(strings.ToLower(name), "mmproj") {
 			dir := filepath.Dir(path)
 			mmByDir[dir] = append(mmByDir[dir], path)
@@ -138,7 +141,8 @@ func ScanModels(root string) []schema.Model {
 	sort.Strings(loads)
 	models := make([]schema.Model, 0, len(loads))
 	for _, l := range loads {
-		m := schema.Model{Display: display(strings.TrimSuffix(filepath.Base(l), filepath.Ext(l))), Path: l}
+		base := ShardDisplayBase(strings.TrimSuffix(filepath.Base(l), filepath.Ext(l)))
+		m := schema.Model{Display: display(base), Path: l}
 		if mms := mmByDir[filepath.Dir(l)]; len(mms) > 0 {
 			sort.Strings(mms)
 			m.MMProj = mms[0]

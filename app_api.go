@@ -378,6 +378,12 @@ func mergeConfig(base, patch schema.Config) schema.Config {
 	if patch.Advanced.OverrideTensor != "" {
 		out.Advanced.OverrideTensor = patch.Advanced.OverrideTensor
 	}
+	if patch.Advanced.CPUMoE {
+		out.Advanced.CPUMoE = true
+	}
+	if patch.Advanced.NCPUMoE != 0 {
+		out.Advanced.NCPUMoE = patch.Advanced.NCPUMoE
+	}
 	return out
 }
 

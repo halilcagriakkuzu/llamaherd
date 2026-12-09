@@ -23,10 +23,24 @@ type Spec struct {
 	FullAttentionInterval int
 	NextNPredictLayers    int
 	ContextLength         int
+	ExpertCount           int
+	ExpertUsedCount       int
+	// Tensors writes a tensor table; Write then sizes the data section so
+	// each tensor occupies exactly Bytes (sparsely, nothing is written).
+	Tensors []Tensor
 	// PadBytes extends the file so it has a realistic on-disk size
 	// (the VRAM estimate scales with file size); Write extends the file sparsely.
 	PadBytes int
 }
+
+// Tensor is one tensor-table entry: its name and data size.
+type Tensor struct {
+	Name  string
+	Bytes int64
+}
+
+// alignment is the GGUF default data alignment.
+const alignment = 32
 
 const (
 	tU32 = 4
@@ -53,6 +67,8 @@ func Bytes(s Spec) []byte {
 		s.Arch + ".full_attention_interval": s.FullAttentionInterval,
 		s.Arch + ".nextn_predict_layers":    s.NextNPredictLayers,
 		s.Arch + ".context_length":          s.ContextLength,
+		s.Arch + ".expert_count":            s.ExpertCount,
+		s.Arch + ".expert_used_count":       s.ExpertUsedCount,
 	}
 	keys := make([]string, 0, len(ints))
 	for k, v := range ints {
@@ -65,8 +81,8 @@ func Bytes(s Spec) []byte {
 	var b bytes.Buffer
 	b.WriteString("GGUF")
 	binary.Write(&b, binary.LittleEndian, uint32(3))
-	binary.Write(&b, binary.LittleEndian, uint64(0))           // tensors
-	binary.Write(&b, binary.LittleEndian, uint64(len(keys)+1)) // kv count
+	binary.Write(&b, binary.LittleEndian, uint64(len(s.Tensors))) // tensors
+	binary.Write(&b, binary.LittleEndian, uint64(len(keys)+1))    // kv count
 	putStr(&b, "general.architecture")
 	binary.Write(&b, binary.LittleEndian, uint32(tStr))
 	putStr(&b, s.Arch)
@@ -75,7 +91,27 @@ func Bytes(s Spec) []byte {
 		binary.Write(&b, binary.LittleEndian, uint32(tU32))
 		binary.Write(&b, binary.LittleEndian, uint32(ints[k]))
 	}
+	var off uint64
+	for _, t := range s.Tensors {
+		putStr(&b, t.Name)
+		binary.Write(&b, binary.LittleEndian, uint32(1))       // n_dims
+		binary.Write(&b, binary.LittleEndian, uint64(t.Bytes)) // dim 0
+		binary.Write(&b, binary.LittleEndian, uint32(0))       // ggml type
+		binary.Write(&b, binary.LittleEndian, off)
+		off += uint64(align(t.Bytes))
+	}
 	return b.Bytes()
+}
+
+func align(n int64) int64 { return (n + alignment - 1) / alignment * alignment }
+
+// dataBytes is the size of the data section the tensor table describes.
+func dataBytes(s Spec) int64 {
+	var n int64
+	for _, t := range s.Tensors {
+		n += align(t.Bytes)
+	}
+	return n
 }
 
 // Write creates the file (and parent directories) and returns its path.
@@ -87,9 +123,13 @@ func Write(path string, s Spec) (string, error) {
 	if err := os.WriteFile(path, hdr, 0o644); err != nil {
 		return "", err
 	}
-	if s.PadBytes > 0 {
+	size := int64(len(hdr)) + int64(s.PadBytes)
+	if len(s.Tensors) > 0 {
+		size = align(int64(len(hdr))) + dataBytes(s) + int64(s.PadBytes)
+	}
+	if size > int64(len(hdr)) {
 		// Sparse extension: realistic st_size without writing gigabytes.
-		return path, os.Truncate(path, int64(len(hdr))+int64(s.PadBytes))
+		return path, os.Truncate(path, size)
 	}
 	return path, nil
 }

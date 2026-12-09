@@ -5,6 +5,34 @@ All notable changes to LlamaHerd are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **MoE expert offload**: a "MoE experts on CPU" field next to GPU layers sends
+  `--n-cpu-moe N` (its "all" box sends `--cpu-moe`); also `advanced.cpuMoe` /
+  `advanced.nCpuMoe` in presets, the CLI (`--set advanced.nCpuMoe=4`) and the API. A
+  mixture-of-experts model larger than VRAM keeps attention and shared weights on the GPU
+  and only its routed experts in RAM. Auto-fit (and new-model presets) now keep all layers
+  on the GPU for MoE models and pick the smallest `--n-cpu-moe` that fits.
+- **Per-tensor VRAM estimate**: the guard reads the GGUF tensor table and places each tensor
+  as llama.cpp does (input embeddings on the CPU, `-ngl` from the last layer, `--cpu-moe` /
+  `--n-cpu-moe` / `-ot …=CPU` pulling tensors back). Per-layer embedding tables over 4 GiB
+  count as read from disk (`--lazy-mode auto`). The log line now shows host RAM use too.
+- **RAM check**: CPU-side weights over 85% of system RAM give a warning (they page from disk
+  and generation is slow); with mlock or no-mmap the start is refused instead, since pinning
+  or copying them could exhaust memory.
+
+### Fixed
+
+- **mlock / no-mmap with current llama.cpp**: newer `llama-server` builds removed
+  `--mlock` / `--no-mmap` in favour of `--load-mode` and refused to start when either box was
+  ticked. LlamaHerd now sends `--load-mode` (`mmap+mlock`, `none` or `mlock`) and keeps the
+  old flags for builds that predate it (detected from `--help`).
+- **Multi-part models**: the library lists a `-00001-of-0000N.gguf` set once (without the
+  part suffix) instead of every part, the size and VRAM estimate cover all parts (the guard
+  used to see only the first one), and a missing part is reported before starting.
+
 ## [0.4.5] - 2026-10-21
 
 ### Added

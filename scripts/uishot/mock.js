@@ -38,7 +38,7 @@
     presetNames: ["default", "high-ctx", "vision+mtp"], selectedPreset: 0,
     config: {
       basic: { model: models[0].path, alias: models[0].alias, host: "127.0.0.1", port: 8090, context: 25556, gpuLayers: "all", parallelSlots: 1, flashAttention: "on", kCache: "q8_0", vCache: "q8_0", jinja: true, reasoningFmt: "deepseek", reasoningBudget: 0 },
-      advanced: { specType: "draft-mtp", draftNMax: 3, draftNgl: "", draftTypeK: "", draftTypeV: "", draftModel: "", mmproj: params.get("vision") ? models[0].mmproj : "", noMMProjOffload: false, fit: "off", perf: true, sleepIdle: 300, cacheRAM: 0, mlock: false, noMmap: false, cpuThreads: 0, ubatch: 0, batch: 0, overrideTensor: "" },
+      advanced: { specType: "draft-mtp", draftNMax: 3, draftNgl: "", draftTypeK: "", draftTypeV: "", draftModel: "", mmproj: params.get("vision") ? models[0].mmproj : "", noMMProjOffload: false, fit: "off", perf: true, sleepIdle: 300, cacheRAM: 0, mlock: false, noMmap: false, cpuThreads: 0, ubatch: 0, batch: 0, overrideTensor: "", cpuMoe: false, nCpuMoe: 0 },
     },
     configPath: "configs/qwen3-8-27b-ud-iq4_xs.json", dirty: params.get("dirty") === "1",
     commandLine: "llama-server --model /m/Qwen3.8-27B-UD-IQ4_XS.gguf --alias qwen3-8-27b-ud-iq4_xs --host 127.0.0.1 --port 8090 -ngl all --fit off -c 25556 -np 1 -fa on -ctk q8_0 -ctv q8_0 --jinja --reasoning-format deepseek --spec-type draft-mtp --spec-draft-n-max 3 --perf --sleep-idle-seconds 300",

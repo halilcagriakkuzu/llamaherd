@@ -176,6 +176,15 @@
           </div>
 
 
+          <div class="field">          <label class="fl" for="f-nCpuMoe">MoE experts on CPU <span class="flag">--n-cpu-moe</span></label>
+            <div class="fieldrow">
+              <input id="f-nCpuMoe" data-key="nCpuMoe" data-group="advanced" type="number" min="0" placeholder="0">
+              <label class="inline" title="send --cpu-moe (every layer's experts in RAM)"><input type="checkbox" id="f-cpuMoe" data-key="cpuMoe" data-group="advanced"> all</label>
+            </div>
+            <div class="field-hint" id="moeHint" title="Mixture-of-experts models only: the expert weights of the first N layers stay in system RAM (or are paged from disk), the rest of the model stays on the GPU">layers whose experts stay in RAM</div>
+          </div>
+
+
           <div class="field">          <label class="fl" for="visionChk">Vision <span class="flag">--mmproj</span></label>
             <div class="fieldrow">
               <input type="checkbox" id="visionChk">
@@ -361,12 +370,12 @@
               </div>
 
 
-              <div class="field toggle">              <label class="fl" for="f-mlock">mlock <span class="flag">-mlock</span></label>
+              <div class="field toggle">              <label class="fl" for="f-mlock">mlock <span class="flag">--load-mode</span></label>
                 <input id="f-mlock" data-key="mlock" data-group="advanced" type="checkbox">
               </div>
 
 
-              <div class="field toggle">              <label class="fl" for="f-noMmap">no mmap <span class="flag">-no-mmap</span></label>
+              <div class="field toggle">              <label class="fl" for="f-noMmap">no mmap <span class="flag">--load-mode</span></label>
                 <input id="f-noMmap" data-key="noMmap" data-group="advanced" type="checkbox">
               </div>
 

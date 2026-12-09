@@ -445,6 +445,7 @@
     "specType", "draftNMax", "draftNgl", "draftTypeK", "draftTypeV", "draftModel",
     "mmproj", "noMMProjOffload", "fit", "perf", "sleepIdle", "cacheRAM",
     "mlock", "noMmap", "cpuThreads", "ubatch", "batch", "overrideTensor",
+    "cpuMoe", "nCpuMoe",
   ];
 
   function fillForm() {
@@ -507,6 +508,16 @@
     ngl.disabled = all;
 
     const m = selectedModel();
+    const cpuMoe = $("f-cpuMoe").checked;
+    $("f-nCpuMoe").disabled = cpuMoe;
+    const moeHint = $("moeHint");
+    if (m && m.experts > 1) {
+      moeHint.textContent = `MoE: ${m.experts} experts, ${m.expertsUsed || "?"} active` +
+        (m.layers ? ` · ${cpuMoe ? m.layers : Number($("f-nCpuMoe").value) || 0}/${m.layers} layers in RAM` : "");
+    } else {
+      moeHint.textContent = m ? "not a mixture-of-experts model" : "layers whose experts stay in RAM";
+    }
+
     const mmproj = $("f-mmproj").value;
     const canVision = !!(m && m.mmproj) || mmproj !== "";
     el.visionChk.checked = mmproj !== "";

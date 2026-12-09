@@ -8,3 +8,11 @@ func SetTotalVramForTesting(mb int) (restore func()) {
 	vramProbe = func() int { return mb }
 	return func() { vramProbe = prev }
 }
+
+// SetTotalRAMForTesting makes the guard's system RAM query report mb (0 =
+// unknown) until the returned restore func is called.
+func SetTotalRAMForTesting(mb int) (restore func()) {
+	prev := ramProbe
+	ramProbe = func() int { return mb }
+	return func() { ramProbe = prev }
+}

@@ -175,7 +175,7 @@ func (m *Manager) Start(cfg schema.Config) error {
 		m.mu.Unlock()
 		return fmt.Errorf("something is already listening on %s — Stop it first", addr)
 	}
-	name, argv := m.bin, BuildArgs(cfg)
+	name, argv := m.bin, BuildArgsFor(cfg, ProbeCaps(m.bin))
 	if w, ok := ParseWSLBin(m.bin); ok {
 		if runtime.GOOS != "windows" {
 			m.mu.Unlock()
@@ -470,11 +470,17 @@ func exitCode(err error) int {
 	return -1
 }
 
-// BuildArgs returns the llama-server arguments for a config, in the flag
-// order used by the user's reference commands. Assembly rules: skip empty
-// values; skip spec-* unless a draft type; booleans only when checked; 0 = skip
-// for numerics.
+// BuildArgs returns the llama-server arguments for a config as a current
+// llama-server build expects them (see BuildArgsFor).
 func BuildArgs(cfg schema.Config) []string {
+	return BuildArgsFor(cfg, ServerCaps{})
+}
+
+// BuildArgsFor returns the llama-server arguments for a config, in the flag
+// order used by the user's reference commands, spelled for a binary with the
+// given caps. Assembly rules: skip empty values; skip spec-* unless a draft
+// type; booleans only when checked; 0 = skip for numerics.
+func BuildArgsFor(cfg schema.Config, caps ServerCaps) []string {
 	b, adv := cfg.Basic, cfg.Advanced
 	var args []string
 	add := func(flag, val string) {
@@ -491,6 +497,13 @@ func BuildArgs(cfg schema.Config) []string {
 		add("--port", fmt.Sprint(b.Port))
 	}
 	add("-ngl", b.GPULayers)
+	// MoE expert offload: --cpu-moe keeps every layer's experts in host
+	// memory and supersedes --n-cpu-moe.
+	if adv.CPUMoE {
+		args = append(args, "--cpu-moe")
+	} else if adv.NCPUMoE > 0 {
+		add("--n-cpu-moe", fmt.Sprint(adv.NCPUMoE))
+	}
 	add("--fit", adv.Fit)
 	if b.Context > 0 {
 		add("-c", fmt.Sprint(b.Context))
@@ -538,12 +551,7 @@ func BuildArgs(cfg schema.Config) []string {
 	if adv.CacheRAM > 0 {
 		add("--cache-ram", fmt.Sprint(adv.CacheRAM))
 	}
-	if adv.Mlock {
-		args = append(args, "-mlock")
-	}
-	if adv.NoMmap {
-		args = append(args, "-no-mmap")
-	}
+	args = append(args, loadModeArgs(adv, caps)...)
 	if adv.CPUThreads > 0 {
 		add("-t", fmt.Sprint(adv.CPUThreads))
 	}
@@ -555,6 +563,30 @@ func BuildArgs(cfg schema.Config) []string {
 	}
 	add("-ot", adv.OverrideTensor)
 	return args
+}
+
+// loadModeArgs maps the mlock / no-mmap toggles onto --load-mode, or onto
+// the separate --mlock / --no-mmap flags of builds that predate it.
+func loadModeArgs(adv schema.Advanced, caps ServerCaps) []string {
+	if caps.LegacyLoadFlags {
+		var out []string
+		if adv.Mlock {
+			out = append(out, "--mlock")
+		}
+		if adv.NoMmap {
+			out = append(out, "--no-mmap")
+		}
+		return out
+	}
+	switch {
+	case adv.Mlock && adv.NoMmap:
+		return []string{"--load-mode", "mlock"}
+	case adv.Mlock:
+		return []string{"--load-mode", "mmap+mlock"}
+	case adv.NoMmap:
+		return []string{"--load-mode", "none"}
+	}
+	return nil
 }
 
 // splitHostPort parses "host:port".

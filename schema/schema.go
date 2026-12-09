@@ -55,15 +55,22 @@ type Advanced struct {
 	Perf            bool   `json:"perf"`
 	// Metrics enables llama-server's Prometheus endpoint (--metrics); benchmark
 	// runs use it to record slots/queue/context counters.
-	Metrics        bool   `json:"metrics"`
-	SleepIdle      int    `json:"sleepIdle"`
-	CacheRAM       int    `json:"cacheRAM"`
+	Metrics   bool `json:"metrics"`
+	SleepIdle int  `json:"sleepIdle"`
+	CacheRAM  int  `json:"cacheRAM"`
+	// Mlock / NoMmap map onto --load-mode (or the older --mlock / --no-mmap).
 	Mlock          bool   `json:"mlock"`
 	NoMmap         bool   `json:"noMmap"`
 	CPUThreads     int    `json:"cpuThreads"`
 	UBatch         int    `json:"ubatch"`
 	Batch          int    `json:"batch"`
 	OverrideTensor string `json:"overrideTensor"`
+	// CPUMoE keeps every MoE expert tensor in host memory (--cpu-moe);
+	// NCPUMoE does so for the first N layers only (--n-cpu-moe). Attention
+	// and shared weights stay on the GPU, so a mixture-of-experts model larger
+	// than VRAM runs with only its expert matmuls on the CPU.
+	CPUMoE  bool `json:"cpuMoe"`
+	NCPUMoE int  `json:"nCpuMoe"`
 }
 
 // Config is the one shared config shape: both forms, all presets, command-line
@@ -112,8 +119,11 @@ type Model struct {
 	KVHeads        int    `json:"kvHeads,omitempty"`
 	FullAttnLayers int    `json:"fullAttnLayers,omitempty"`
 	TrainedContext int    `json:"trainedContext,omitempty"`
-	FileSize       int64  `json:"fileSize,omitempty"`
-	Quant          string `json:"quant,omitempty"`
+	FileSize       int64  `json:"fileSize,omitempty"` // all parts of a multi-part set
+	// Experts / ExpertsUsed describe a mixture-of-experts model (0 = dense).
+	Experts     int    `json:"experts,omitempty"`
+	ExpertsUsed int    `json:"expertsUsed,omitempty"`
+	Quant       string `json:"quant,omitempty"`
 	// Library metadata (store.Meta): category path (e.g. Qwen > 3.8 >
 	// Uncensored), the paired vision sidecar and the model's origin.
 	Category []string `json:"category"`

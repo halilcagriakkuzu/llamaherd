@@ -118,3 +118,19 @@ func TestUniqueIDsCaseOnlyNames(t *testing.T) {
 		t.Errorf("unexpected ids: %v", ids)
 	}
 }
+
+func TestScanModelsMultiPart(t *testing.T) {
+	root := t.TempDir()
+	touch(t, filepath.Join(root, "Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf"))
+	touch(t, filepath.Join(root, "Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf"))
+	models := ScanModels(root)
+	if len(models) != 1 {
+		t.Fatalf("a multi-part set must list once, got %+v", models)
+	}
+	if filepath.Base(models[0].Path) != "Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf" {
+		t.Errorf("the set must load through part 1: %q", models[0].Path)
+	}
+	if models[0].Display != "Qwen4-35B-A3B-UD-IQ2_M" {
+		t.Errorf("display = %q, want the name without the part suffix", models[0].Display)
+	}
+}

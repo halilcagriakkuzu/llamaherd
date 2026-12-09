@@ -127,7 +127,9 @@ func ApplyLibrary(dir string, models []schema.Model) (created int) {
 			m.KVHeads = info.HeadCountKV
 			m.FullAttnLayers = info.FullAttentionLayers()
 			m.TrainedContext = info.ContextLength
-			m.FileSize = info.FileSize
+			m.FileSize = info.TotalSize
+			m.Experts = info.ExpertCount
+			m.ExpertsUsed = info.ExpertUsedCount
 			if m.Quant == "" {
 				m.Quant = QuantFromName(m.Path)
 			}

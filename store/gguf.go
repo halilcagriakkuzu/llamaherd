@@ -11,6 +11,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -56,7 +61,63 @@ type GGUFInfo struct {
 	SSMInnerSize  int
 	SSMStateSize  int
 	SSMConvKernel int
-	FileSize      int64
+	// ExpertCount > 0 marks a mixture-of-experts model; ExpertUsedCount
+	// experts run per token.
+	ExpertCount     int
+	ExpertUsedCount int
+	// FileSize is the size of the named file; TotalSize adds the other parts
+	// of a multi-part set (model-00001-of-0000N.gguf), Shards counts them.
+	FileSize  int64
+	TotalSize int64
+	Shards    int
+	// Tensors lists every weight tensor with its size in bytes, across all
+	// parts. Empty when the tensor table could not be read (a truncated
+	// header, a missing part): callers then fall back to the file size.
+	Tensors   []TensorInfo
+	alignment int
+}
+
+// TensorInfo is one weight tensor of a GGUF model.
+type TensorInfo struct {
+	Name  string
+	Bytes int64
+}
+
+// IsMoE reports whether the model has mixture-of-experts tensors.
+func (g GGUFInfo) IsMoE() bool {
+	if g.ExpertCount > 1 {
+		return true
+	}
+	for _, t := range g.Tensors {
+		if IsExpertTensor(t.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// expertTensorRe matches the routed-expert weights that --cpu-moe and
+// --n-cpu-moe keep on the CPU (same pattern as llama.cpp's common args).
+var expertTensorRe = regexp.MustCompile(`\.ffn_(up|down|gate|gate_up)_(ch)?exps`)
+
+// IsExpertTensor reports whether name is a routed-expert weight.
+func IsExpertTensor(name string) bool { return expertTensorRe.MatchString(name) }
+
+// TensorLayer returns the block index of a "blk.N." tensor, or -1.
+func TensorLayer(name string) int {
+	if !strings.HasPrefix(name, "blk.") {
+		return -1
+	}
+	rest := name[4:]
+	i := strings.IndexByte(rest, '.')
+	if i <= 0 {
+		return -1
+	}
+	n, err := strconv.Atoi(rest[:i])
+	if err != nil {
+		return -1
+	}
+	return n
 }
 
 // FullAttentionLayers returns how many layers keep a KV cache. For hybrid
@@ -82,21 +143,13 @@ func (g GGUFInfo) FullAttentionLayers() int {
 var ggufCache sync.Map // path -> GGUFInfo (immutable model metadata)
 
 // ReadGGUFInfo parses a model's GGUF header/metadata (cached per path).
-// Missing optional fields are derived from what is present.
+// Missing optional fields are derived from what is present. For the first
+// part of a multi-part set the other parts' tensor tables and sizes are added.
 func ReadGGUFInfo(path string) (GGUFInfo, error) {
 	if v, ok := ggufCache.Load(path); ok {
 		return v.(GGUFInfo), nil
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return GGUFInfo{}, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return GGUFInfo{}, err
-	}
-	info, err := parseGGUF(bufio.NewReaderSize(f, 1<<20))
+	info, err := readGGUFFile(path)
 	if err != nil {
 		return GGUFInfo{}, err
 	}
@@ -112,55 +165,177 @@ func ReadGGUFInfo(path string) (GGUFInfo, error) {
 			info.ValueLength = hd
 		}
 	}
-	info.FileSize = st.Size()
+	info.TotalSize = info.FileSize
+	info.Shards = 1
+	if rest, ok := ShardSiblings(path); ok {
+		info.Shards += len(rest)
+		for _, p := range rest {
+			part, err := readGGUFFile(p)
+			if err != nil {
+				// A missing part: the size is unknown, so drop the tensor
+				// table rather than under-report the model.
+				info.Tensors = nil
+				if st, serr := os.Stat(p); serr == nil {
+					info.TotalSize += st.Size()
+				}
+				continue
+			}
+			info.TotalSize += part.FileSize
+			if info.Tensors != nil {
+				if part.Tensors == nil {
+					info.Tensors = nil
+				} else {
+					info.Tensors = append(info.Tensors, part.Tensors...)
+				}
+			}
+		}
+	}
 	ggufCache.Store(path, info)
 	return info, nil
 }
 
-func parseGGUF(r *bufio.Reader) (GGUFInfo, error) {
-	var magic [4]byte
-	if _, err := io.ReadFull(r, magic[:]); err != nil {
+// shardFileRe matches a multi-part GGUF name ("name-00001-of-00003.gguf").
+var shardFileRe = regexp.MustCompile(`(?i)^(.*)-(\d{5})-of-(\d{5})\.gguf$`)
+
+// ShardIndex returns the 1-based part number and part count of a multi-part
+// GGUF file name; ok=false for a single-file model.
+func ShardIndex(path string) (index, total int, ok bool) {
+	m := shardFileRe.FindStringSubmatch(filepath.Base(path))
+	if m == nil {
+		return 0, 0, false
+	}
+	index, _ = strconv.Atoi(m[2])
+	total, _ = strconv.Atoi(m[3])
+	return index, total, total > 1 && index >= 1 && index <= total
+}
+
+// ShardSiblings returns the paths of parts 2..N for the first part of a
+// multi-part set; ok=false when path is not a first part.
+func ShardSiblings(path string) ([]string, bool) {
+	idx, total, ok := ShardIndex(path)
+	if !ok || idx != 1 {
+		return nil, false
+	}
+	m := shardFileRe.FindStringSubmatch(filepath.Base(path))
+	dir := filepath.Dir(path)
+	out := make([]string, 0, total-1)
+	for i := 2; i <= total; i++ {
+		out = append(out, filepath.Join(dir, fmt.Sprintf("%s-%05d-of-%s.gguf", m[1], i, m[3])))
+	}
+	return out, true
+}
+
+// ShardDisplayBase strips the "-0000k-of-0000N" part suffix from a base name.
+func ShardDisplayBase(base string) string {
+	if m := shardFileRe.FindStringSubmatch(base + ".gguf"); m != nil {
+		return m[1]
+	}
+	return base
+}
+
+// readGGUFFile parses one GGUF file: metadata, then (best effort) the tensor
+// table with each tensor's byte size.
+func readGGUFFile(path string) (GGUFInfo, error) {
+	f, err := os.Open(path)
+	if err != nil {
 		return GGUFInfo{}, err
 	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return GGUFInfo{}, err
+	}
+	r := bufio.NewReaderSize(f, 1<<20)
+	info, tensors, err := parseGGUF(r)
+	if err != nil {
+		return GGUFInfo{}, err
+	}
+	info.FileSize = st.Size()
+	if tensors != nil {
+		if pos, err := f.Seek(0, io.SeekCurrent); err == nil {
+			info.Tensors = tensorSizes(tensors, pos-int64(r.Buffered()), info.alignment, info.FileSize)
+		}
+	}
+	return info, nil
+}
+
+// rawTensor is a tensor-table entry before sizes are known.
+type rawTensor struct {
+	name   string
+	offset int64
+}
+
+// tensorSizes turns data-section offsets into byte sizes: each tensor runs up
+// to the next one, the last one to the end of the file. Returns nil when the
+// table does not fit the file (a truncated or inconsistent header).
+func tensorSizes(raw []rawTensor, headerEnd int64, alignment int, fileSize int64) []TensorInfo {
+	if alignment <= 0 {
+		alignment = 32
+	}
+	a := int64(alignment)
+	dataStart := (headerEnd + a - 1) / a * a
+	sorted := append([]rawTensor(nil), raw...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].offset < sorted[j].offset })
+	out := make([]TensorInfo, 0, len(sorted))
+	for i, t := range sorted {
+		end := fileSize - dataStart
+		if i+1 < len(sorted) {
+			end = sorted[i+1].offset
+		}
+		if t.offset < 0 || end < t.offset {
+			return nil
+		}
+		out = append(out, TensorInfo{Name: t.name, Bytes: end - t.offset})
+	}
+	return out
+}
+
+// parseGGUF reads the metadata and then the tensor table. A tensor table that
+// cannot be read (e.g. a truncated header) yields nil tensors, not an error.
+func parseGGUF(r *bufio.Reader) (GGUFInfo, []rawTensor, error) {
+	var magic [4]byte
+	if _, err := io.ReadFull(r, magic[:]); err != nil {
+		return GGUFInfo{}, nil, err
+	}
 	if string(magic[:]) != "GGUF" {
-		return GGUFInfo{}, fmt.Errorf("not a GGUF file")
+		return GGUFInfo{}, nil, fmt.Errorf("not a GGUF file")
 	}
 	var version uint32
 	if err := binary.Read(r, binary.LittleEndian, &version); err != nil {
-		return GGUFInfo{}, err
+		return GGUFInfo{}, nil, err
 	}
 	var tensorCount, kvCount uint64
 	if err := binary.Read(r, binary.LittleEndian, &tensorCount); err != nil {
-		return GGUFInfo{}, err
+		return GGUFInfo{}, nil, err
 	}
 	if err := binary.Read(r, binary.LittleEndian, &kvCount); err != nil {
-		return GGUFInfo{}, err
+		return GGUFInfo{}, nil, err
 	}
 	if kvCount > 1<<20 {
-		return GGUFInfo{}, fmt.Errorf("gguf: implausible metadata count %d", kvCount)
+		return GGUFInfo{}, nil, fmt.Errorf("gguf: implausible metadata count %d", kvCount)
 	}
 
 	var info GGUFInfo
 	for i := uint64(0); i < kvCount; i++ {
 		key, err := ggufStringVal(r)
 		if err != nil {
-			return GGUFInfo{}, err
+			return GGUFInfo{}, nil, err
 		}
 		var typ uint32
 		if err := binary.Read(r, binary.LittleEndian, &typ); err != nil {
-			return GGUFInfo{}, err
+			return GGUFInfo{}, nil, err
 		}
 		if typ == ggufString && key == "general.architecture" {
 			s, err := ggufStringVal(r)
 			if err != nil {
-				return GGUFInfo{}, err
+				return GGUFInfo{}, nil, err
 			}
 			info.Arch = s
 			continue
 		}
 		if typ == ggufArray && hasSuffix(key, ".attention.head_count_kv") {
 			if err := readKVHeadArray(r, &info); err != nil {
-				return GGUFInfo{}, err
+				return GGUFInfo{}, nil, err
 			}
 			continue
 		}
@@ -170,10 +345,39 @@ func parseGGUF(r *bufio.Reader) (GGUFInfo, error) {
 			continue
 		}
 		if err := ggufSkip(r, typ); err != nil {
-			return GGUFInfo{}, err
+			return GGUFInfo{}, nil, err
 		}
 	}
-	return info, nil
+	return info, readTensorTable(r, tensorCount), nil
+}
+
+// readTensorTable reads the tensor-info entries (name, dims, type, offset).
+// It returns nil on any read error so a truncated header still yields the
+// metadata.
+func readTensorTable(r *bufio.Reader, count uint64) []rawTensor {
+	if count > 1<<20 {
+		return nil
+	}
+	out := make([]rawTensor, 0, min(count, 4096))
+	for i := uint64(0); i < count; i++ {
+		name, err := ggufStringVal(r)
+		if err != nil {
+			return nil
+		}
+		var nDims uint32
+		if binary.Read(r, binary.LittleEndian, &nDims) != nil || nDims > 8 {
+			return nil
+		}
+		if skipN(r, int64(nDims)*8+4) != nil { // dims (u64 each) + ggml type (u32)
+			return nil
+		}
+		var off uint64
+		if binary.Read(r, binary.LittleEndian, &off) != nil || off > 1<<50 {
+			return nil
+		}
+		out = append(out, rawTensor{name: name, offset: int64(off)})
+	}
+	return out
 }
 
 // applyGGUFKey records a recognised numeric metadata key (matched by suffix so
@@ -204,6 +408,12 @@ func applyGGUFKey(info *GGUFInfo, key string, n int) {
 		info.SSMStateSize = n
 	case hasSuffix(key, ".ssm.conv_kernel"):
 		info.SSMConvKernel = n
+	case hasSuffix(key, ".expert_count"):
+		info.ExpertCount = n
+	case hasSuffix(key, ".expert_used_count"):
+		info.ExpertUsedCount = n
+	case key == "general.alignment":
+		info.alignment = n
 	}
 }
 

@@ -595,6 +595,17 @@ func applySet(cfg *schema.Config, kv string) error {
 			}
 		case "overridetensor":
 			cfg.Advanced.OverrideTensor = val
+		case "cpumoe":
+			cfg.Advanced.CPUMoE = boolVal(val)
+		case "ncpumoe":
+			n, err := strconv.Atoi(val)
+			if err != nil {
+				return err
+			}
+			if n < 0 {
+				return fmt.Errorf("advanced.nCpuMoe must be 0 or more")
+			}
+			cfg.Advanced.NCPUMoE = n
 		default:
 			return fmt.Errorf("unknown advanced field %q", r)
 		}

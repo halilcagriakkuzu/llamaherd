@@ -7,6 +7,7 @@ package control
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,17 @@ func CheckConfig(cfg schema.Config) ([]schema.Issue, VramEstimate) {
 			add("gpuLayers", "warn", fmt.Sprintf(
 				"-ngl %d exceeds the model's %d layers.", n, info.BlockCount))
 		}
+		if (cfg.Advanced.CPUMoE || cfg.Advanced.NCPUMoE > 0) && !info.IsMoE() {
+			add("nCpuMoe", "warn", "This is not a mixture-of-experts model; the MoE expert setting has no effect.")
+		} else if info.BlockCount > 0 && cfg.Advanced.NCPUMoE > info.BlockCount {
+			add("nCpuMoe", "warn", fmt.Sprintf(
+				"--n-cpu-moe %d exceeds the model's %d layers.", cfg.Advanced.NCPUMoE, info.BlockCount))
+		}
+		if info.Shards > 1 {
+			if missing := missingShards(cfg.Basic.Model); missing != "" {
+				add("model", "error", "A part of this multi-part model is missing: "+missing)
+			}
+		}
 	}
 
 	if cfg.Basic.Port <= 0 || cfg.Basic.Port > 65535 {
@@ -63,11 +75,25 @@ func CheckConfig(cfg schema.Config) ([]schema.Issue, VramEstimate) {
 	est := EstimateVram(cfg)
 	if est.Warn != "" {
 		add("context", "error", est.Warn)
+	} else if est.RAMNote != "" {
+		add("nCpuMoe", "warn", est.RAMNote)
 	} else if est.TotalVram > 0 && est.GPUPercent >= 88 {
 		add("context", "warn", fmt.Sprintf(
 			"Estimated VRAM use is %.0f%% of the card; leave headroom for the desktop.", est.GPUPercent))
 	}
 	return issues, est
+}
+
+// missingShards lists the parts 2..N of a multi-part model that are absent.
+func missingShards(first string) string {
+	rest, _ := store.ShardSiblings(first)
+	var miss []string
+	for _, p := range rest {
+		if _, err := os.Stat(p); err != nil {
+			miss = append(miss, filepath.Base(p))
+		}
+	}
+	return strings.Join(miss, ", ")
 }
 
 // numericLayers parses the -ngl field; ok=false for "all"/"auto"/empty.

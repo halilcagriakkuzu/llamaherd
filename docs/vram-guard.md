@@ -10,11 +10,17 @@ the same error.
 
 `control/vram.go` adds up:
 
-- **weights** on the GPU: file size × share set by `-ngl` (minus `--override-tensor` CPU parts),
+- **weights** on the GPU, per tensor from the GGUF tensor table (all parts of a multi-part
+  model): the input embeddings stay on the CPU, `-ngl n` offloads the output head and the
+  last `n-1` layers, and `--cpu-moe`, `--n-cpu-moe N` (routed experts of the first `N`
+  layers) and `-ot <regex>=CPU` pull matching tensors back to the CPU. Per-layer embedding
+  tables over 4 GiB are read from disk on demand (`--lazy-mode auto`, needs mmap). If the
+  tensor table cannot be read the estimate falls back to file size × `-ngl` share,
 - **KV cache**: context × full-attention layers × KV heads × head dim × bytes/element of
   `kCache`/`vCache`. Hybrid models (`full_attention_interval`) only cache a fraction of layers,
 - **recurrent (SSM) state** of hybrid layers,
-- a **compute buffer** allowance (grows with `ubatch` and context),
+- a **compute buffer** allowance (grows with `ubatch` and context, plus the largest expert
+  tensor left on the CPU: prompt batches copy it to the GPU),
 - the **mmproj** sidecar (unless `--no-mmproj-offload`) and a separate **draft model**.
 
 Layer and head counts are read from the GGUF header (`store/gguf.go`); if that fails the
@@ -22,11 +28,19 @@ result falls back to a conservative file-size estimate. With no NVIDIA GPU visib
 is blocked. It is a safety net, not an exact prediction.
 
 When a model has no preset, `SafeGpuLayers` picks the largest `-ngl` that fits, so
-synthesized defaults start without tuning.
+synthesized defaults start without tuning. For mixture-of-experts models `SafeNCPUMoE`
+keeps every layer on the GPU and picks the smallest `--n-cpu-moe` that fits instead.
+
+## Host RAM
+
+Weights left on the CPU are memory-mapped. If they exceed 85 % of system RAM the form shows
+a warning: the rest is paged from disk, which works but makes generation slow. With
+`mlock` or `no mmap` (pinned or copied into RAM) the same case **blocks** the start.
 
 ## If a start is refused
 
 Lower `basic.context`, set the KV cache to `q8_0`/`q4_0`, or reduce `basic.gpuLayers`.
+For a mixture-of-experts model raise `advanced.nCpuMoe` instead (or press auto-fit).
 
 ## Testing without a GPU
 
